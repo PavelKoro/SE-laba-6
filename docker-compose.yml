@@ -1,0 +1,92 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: se6_mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: root
+      MONGO_INITDB_DATABASE: warehouse_db
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: se6_rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  user_api_service:
+    build:
+      context: ./user_api_service
+    container_name: se6_user_api_service
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DB: warehouse_db
+      MONGO_USER: root
+      MONGO_PASSWORD: root
+      MONGO_AUTH_SOURCE: admin
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_EXCHANGE: warehouse.events
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  warehouse_api_service:
+    build:
+      context: ./warehouse_api_service
+    container_name: se6_warehouse_api_service
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DB: warehouse_db
+      MONGO_USER: root
+      MONGO_PASSWORD: root
+      MONGO_AUTH_SOURCE: admin
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_EXCHANGE: warehouse.events
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  notification_service:
+    build:
+      context: ./notification_service
+    container_name: se6_notification_service
+    restart: unless-stopped
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_EXCHANGE: warehouse.events
+      RABBITMQ_NOTIFICATION_QUEUE: notification.events
+      RABBITMQ_BINDING_KEY: "#"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  mongo_data:
